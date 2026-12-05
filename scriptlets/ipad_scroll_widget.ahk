@@ -13,8 +13,8 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: iPad Scroll Widget
-; @version: 1.7.0
-; @description: Slim vertical touch widget for the OpenCode TUI (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
+; @version: 1.7.4
+; @description: Slim vertical touch widget for OpenCode, Cursor, and Antigravity (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
 ; @description: Menu toggles a wide labeled quick-launch rail, bottom-aligned:
 ; @description: AHK dash, files, fleet, web, Claude, Antigravity, export current
 ; @description: chat to MD, OC webapp (starts stack if down), OC stack start.
@@ -24,7 +24,7 @@ OnError(_CatchBootError)
 ; @category: utilities
 ; @author: Sandra
 ; @hotkeys: ^!s toggle  ^!w pick target  ^!m snap  ^!k wheel/key  ^!a autohide  ^!q quick rail  ^!e export chat MD  ^!o rail config
-; @tag: scroll, ipad, rustdesk, opencode, terminal, widget, games, touch, a11y
+; @tag: scroll, ipad, rustdesk, opencode, cursor, antigravity, terminal, widget, games, touch, a11y
 ; ==============================================================================
 
 ; Why this exists: the OpenCode TUI scrollbar is a few px wide - near-invisible
@@ -36,17 +36,24 @@ OnError(_CatchBootError)
 ; v1.3.0: split transparency - TRANSKEY frame keyed out, buttons at WIDGET_ALPHA.
 ; v1.4.0: Menu toggles a 6-slot quick-launch rail docked left of the widget.
 global WIDGET_W := 48
-global WIDGET_H := 323
+global WIDGET_H := 365
 global BTN_W := 36
 global BTN_H := 26
 global GAP := 3
 global PAD := 6
-global WIDGET_ALPHA := 100
+global WIDGET_ALPHA := 240
 global TRANSKEY := "FF00FF"
-global QUICK_W := 120
-global QUICK_H := 299
+; Text faces, not Button: a Button ignores Background, so the strip stayed
+; the system dark color. These are the colors that actually paint.
+global BTN_BG := "C9D0E0"
+global BTN_BG_ALT := "D5DDB8"
+global QUICK_W := 112
+global QUICK_H := 220
 global QUICK_N := 10
-global QUICK_GAP := 12
+global QUICK_GAP := 4
+global RAIL_PAD := 2
+global RAIL_BTN_H := 20
+global RAIL_GAP := 1
 ; Top/End keystrokes - overridable via scroll_widget.ini [widget] top_keys/end_keys.
 ; Default is a PgUp/PgDn burst: binding-independent, works in any scrollable TUI
 ; including ones that never see Ctrl+Home (terminal sequence never arrives).
@@ -83,11 +90,14 @@ global SETTINGS_FILE := A_ScriptDir "\scroll_widget.ini"
 SetWorkingDir(A_ScriptDir)
 
 LoadSettings()
-Dbg("startup: scroll-widget v1.6.0")
-targetHwnd := DetectTerminal()
+Dbg("startup: scroll-widget v1.7.4")
+targetHwnd := ForegroundHost()
+if (!targetHwnd)
+    targetHwnd := DetectTerminal()
 if (targetHwnd) {
     targetName := WinGetProcessName("ahk_id " targetHwnd)
     Dbg("startup: target hwnd=" targetHwnd " exe=" targetName " title=" WinGetTitle("ahk_id " targetHwnd))
+    Dbg("startup: wheel hwnd=" WheelTarget(targetHwnd))
     OutputDebug("[scroll-widget] target: " WinGetTitle("ahk_id " targetHwnd))
 } else {
     Dbg("startup: no target found")
@@ -137,12 +147,79 @@ FindVisibleWindow(exeList) {
     return 0
 }
 
-DetectTerminal() {
-    ; Prefer OpenCode strictly - it is the primary scroll target.
-    hwnd := FindVisibleWindow(["opencode.exe"])
-    if (hwnd) {
-        return hwnd
+IsScrollHost(exe) {
+    for _, name in ["OpenCode.exe", "Cursor.exe", "Antigravity.exe"] {
+        if (exe = name)
+            return true
     }
+    return false
+}
+
+; Foreground window when it is one of the editors. Own widget windows are
+; ignored so a tap does not retarget the strip onto itself.
+ForegroundHost() {
+    global MyGui, MyQuick, MyCfg
+    hwnd := WinExist("A")
+    if (!hwnd)
+        return 0
+    if (MyGui && hwnd = MyGui.Hwnd)
+        return 0
+    if (MyQuick && hwnd = MyQuick.Hwnd)
+        return 0
+    if (MyCfg && hwnd = MyCfg.Hwnd)
+        return 0
+    try exe := WinGetProcessName("ahk_id " hwnd)
+    catch
+        return 0
+    if (IsScrollHost(exe))
+        return hwnd
+    return 0
+}
+
+FollowHost() {
+    global targetHwnd, targetName
+    host := ForegroundHost()
+    if (!host || host = targetHwnd)
+        return
+    targetHwnd := host
+    try targetName := WinGetProcessName("ahk_id " host)
+    UpdateTargetLabel()
+}
+
+; Chromium editors scroll the render child, not the top-level frame.
+; OpenCode's window has no Chrome_RenderWidgetHostHWND, so it stays on the
+; top-level hwnd that already accepts the wheel posts.
+WheelTarget(top) {
+    best := 0
+    bestArea := 0
+    try ctrls := WinGetControlsHwnd("ahk_id " top)
+    catch
+        return top
+    for _, ch in ctrls {
+        try cls := WinGetClass("ahk_id " ch)
+        catch
+            continue
+        if (cls != "Chrome_RenderWidgetHostHWND")
+            continue
+        try WinGetPos(&x, &y, &w, &h, "ahk_id " ch)
+        catch
+            continue
+        if (w < 40 || h < 40)
+            continue
+        area := w * h
+        if (area > bestArea) {
+            bestArea := area
+            best := ch
+        }
+    }
+    return best ? best : top
+}
+
+DetectTerminal() {
+    ; Fallback when no editor is in front. OpenCode first, then Cursor, then Antigravity.
+    hwnd := FindVisibleWindow(["OpenCode.exe", "Cursor.exe", "Antigravity.exe"])
+    if (hwnd)
+        return hwnd
     return FindVisibleWindow(["terminal.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "WindowsTerminal.exe"])
 }
 
@@ -167,7 +244,7 @@ DefaultQuickSlot(i) {
         case 7: return "Export chat MD|action:export-md"
         case 8: return "OC webapp|action:oc-web"
         case 9: return "OC start|action:oc-start"
-        case 10: return "Config|action:config"
+        case 10: return "DevCraft|action:dc-ui"
         default: return ""
     }
 }
@@ -247,7 +324,7 @@ BuildWidget() {
     global MyGui, TargetLbl, SETTINGS_FILE, TRANSKEY
     MyGui := Gui("+AlwaysOnTop +ToolWindow -Caption +Border", "Scroll")
     MyGui.BackColor := TRANSKEY
-    MyGui.SetFont("s8 c8a8fa3", "Segoe UI")
+    MyGui.SetFont("s8 cF4F6FB", "Segoe UI")
 
     x := A_ScreenWidth - WIDGET_W - 20
     y := (A_ScreenHeight - WIDGET_H) // 2
@@ -270,23 +347,28 @@ BuildWidget() {
     r5 := r4 + BTN_H + GAP
     r6 := r5 + BTN_H + GAP
 
-    b1 := MyGui.Add("Button", "x" PAD " y" r0 " w" BTN_W " h" BTN_H " Background232433", Chr(0x25B2))
-    b2 := MyGui.Add("Button", "x" PAD " y" r1 " w" BTN_W " h" BTN_H " Background232433", Chr(0x25B3))
-    b3 := MyGui.Add("Button", "x" PAD " y" r2 " w" BTN_W " h" BTN_H " Background232433", Chr(0x25BD))
-    b4 := MyGui.Add("Button", "x" PAD " y" r3 " w" BTN_W " h" BTN_H " Background232433", Chr(0x25BC))
-    b5 := MyGui.Add("Button", "x" PAD " y" r4 " w" BTN_W " h" BTN_H " Background232433", "Top")
-    b6 := MyGui.Add("Button", "x" PAD " y" r5 " w" BTN_W " h" BTN_H " Background232433", "End")
-    b7 := MyGui.Add("Button", "x" PAD " y" r6 " w" BTN_W " h" BTN_H " Background233026", "Menu")
+    MyGui.SetFont("s8 c1A1E2E", "Segoe UI")
+    face := " Center Border Background" BTN_BG
+    alt := " Center Border Background" BTN_BG_ALT
+    b1 := MyGui.Add("Text", "x" PAD " y" r0 " w" BTN_W " h" BTN_H face, Chr(0x25B2))
+    b2 := MyGui.Add("Text", "x" PAD " y" r1 " w" BTN_W " h" BTN_H face, Chr(0x25B3))
+    b3 := MyGui.Add("Text", "x" PAD " y" r2 " w" BTN_W " h" BTN_H face, Chr(0x25BD))
+    b4 := MyGui.Add("Text", "x" PAD " y" r3 " w" BTN_W " h" BTN_H face, Chr(0x25BC))
+    b5 := MyGui.Add("Text", "x" PAD " y" r4 " w" BTN_W " h" BTN_H face, "Top")
+    b6 := MyGui.Add("Text", "x" PAD " y" r5 " w" BTN_W " h" BTN_H face, "End")
+    b7 := MyGui.Add("Text", "x" PAD " y" r6 " w" BTN_W " h" BTN_H alt, "Menu")
 
     r7 := r6 + BTN_H + GAP
     r8 := r7 + BTN_H + GAP
 
-    b8 := MyGui.Add("Button", "x" PAD " y" r7 " w" BTN_W " h" BTN_H " Background232433", "Copy")
-    b9 := MyGui.Add("Button", "x" PAD " y" r8 " w" BTN_W " h" BTN_H " Background232433", "Paste")
+    b8 := MyGui.Add("Text", "x" PAD " y" r7 " w" BTN_W " h" BTN_H face, "Copy")
+    b9 := MyGui.Add("Text", "x" PAD " y" r8 " w" BTN_W " h" BTN_H face, "Paste")
 
     r9 := r8 + BTN_H + GAP
+    r10 := r9 + BTN_H + GAP
 
-    b10 := MyGui.Add("Button", "x" PAD " y" r9 " w" BTN_W " h" BTN_H " Background233026", "Cfg")
+    b10 := MyGui.Add("Text", "x" PAD " y" r9 " w" BTN_W " h" BTN_H alt, "Cfg")
+    b11 := MyGui.Add("Text", "x" PAD " y" r10 " w" BTN_W " h" BTN_H alt, "Dev")
 
     b1.ToolTip := "Page Up"
     b2.ToolTip := "Line Up"
@@ -298,6 +380,7 @@ BuildWidget() {
     b8.ToolTip := "Copy - sends Ctrl+C to the target"
     b9.ToolTip := "Paste - sends Ctrl+V to the target"
     b10.ToolTip := "Open rail config (same as ^!o)"
+    b11.ToolTip := "Open the DevCraft window"
 
     b1.OnEvent("Click", (*) => ScrollWheel("PgUp"))
     b2.OnEvent("Click", (*) => ScrollWheel("Up"))
@@ -309,9 +392,10 @@ BuildWidget() {
     b8.OnEvent("Click", (*) => SendKey("^c"))
     b9.OnEvent("Click", (*) => SendKey("^v"))
     b10.OnEvent("Click", (*) => OpenConfigWindow())
+    b11.OnEvent("Click", (*) => OpenDevCraft())
 
     ; Click target label toggles wheel/key mode - fat enough for touch.
-    TargetLbl := MyGui.Add("Text", "x" PAD " y" r9 + BTN_H + GAP " w" BTN_W " h16 Center cGray", "")
+    TargetLbl := MyGui.Add("Text", "x" PAD " y" r10 + BTN_H + GAP " w" BTN_W " h16 Center cGray", "")
     TargetLbl.ToolTip := "Click toggles wheel/key mode (^!k)"
     TargetLbl.OnEvent("Click", (*) => ToggleScrollMode())
     UpdateTargetLabel()
@@ -343,37 +427,64 @@ ApplyAlpha(targetGui := 0) {
     }
 }
 
+RailLabelPx(text) {
+    probe := Gui()
+    probe.SetFont("s8", "Segoe UI")
+    sample := probe.Add("Text", , text)
+    x := 0
+    y := 0
+    w := 0
+    sample.GetPos(&x, &y, &w)
+    probe.Destroy()
+    return w
+}
+
 BuildQuick() {
-    ; Wide labeled rail, docked left of the main widget, bottom-aligned.
-    ; Created once on first toggle (or boot restore); PositionQuick places
-    ; it before every show. Empty targets are skipped, height follows rows.
-    global MyQuick, QUICK, QUICK_H, QUICK_W, BTN_W, BTN_H, GAP, PAD, TRANSKEY
+    ; Rail width follows the longest label. Button controls ignore that and
+    ; stay wide, so these are text faces sized from the character count.
+    global MyQuick, QUICK, QUICK_H, QUICK_W, BTN_BG, TRANSKEY, RAIL_PAD, RAIL_BTN_H, RAIL_GAP
     if (MyQuick) {
         return
     }
     rows := 0
+    maxChars := 0
+    widest := ""
     Loop QUICK.Length {
-        if (QUICK[A_Index]["target"] != "") {
-            rows++
+        if (QUICK[A_Index]["target"] = "") {
+            continue
+        }
+        rows++
+        n := StrLen(QUICK[A_Index]["label"])
+        if (n > maxChars) {
+            maxChars := n
+            widest := QUICK[A_Index]["label"]
         }
     }
     if (rows = 0) {
         return
     }
-    QUICK_H := 2 * PAD + rows * BTN_H + (rows - 1) * GAP
+    ; Width is the rendered width of the longest label, plus a hair so the
+    ; border does not clip the last character.
+    textPx := RailLabelPx(widest)
+    if (textPx < 8) {
+        textPx := maxChars * 6
+    }
+    bw := textPx + 4
+    QUICK_W := bw + 2 * RAIL_PAD
+    QUICK_H := 2 * RAIL_PAD + rows * RAIL_BTN_H + (rows - 1) * RAIL_GAP
+    Dbg("BuildQuick: maxChars=" maxChars " label=" widest " textPx=" textPx " buttonW=" bw)
     MyQuick := Gui("+AlwaysOnTop +ToolWindow -Caption +Border", "Quick")
     MyQuick.BackColor := TRANSKEY
-    MyQuick.SetFont("s9 c8a8fa3", "Segoe UI")
+    MyQuick.SetFont("s8 c1A1E2E", "Segoe UI")
     r := 0
     Loop QUICK.Length {
         q := QUICK[A_Index]
         if (q["target"] = "") {
             continue
         }
-        y := PAD + r * (BTN_H + GAP)
+        y := RAIL_PAD + r * (RAIL_BTN_H + RAIL_GAP)
         r++
-        bw := QUICK_W - 2 * PAD
-        btn := MyQuick.Add("Button", Format("x{1} y{2} w{3} h{4} Background232433", PAD, y, bw, BTN_H), q["label"])
+        btn := MyQuick.Add("Text", Format("x{1} y{2} w{3} h{4} Center Border Background{5} c1A1E2E", RAIL_PAD, y, bw, RAIL_BTN_H, BTN_BG), q["label"])
         btn.ToolTip := q["label"] " -> " q["target"]
         btn.OnEvent("Click", QuickLaunch.Bind(q["label"], q["target"]))
     }
@@ -385,6 +496,10 @@ PositionQuick() {
         return
     }
     try {
+        if !DllCall("IsWindowVisible", "Ptr", MyGui.Hwnd)
+            return
+        mx := 0
+        my := 0
         MyGui.GetPos(&mx, &my)
         ; Docked left of main with a gap, bottoms aligned: the rail is a
         ; temporary overlay, so it may cover content - just not the widget.
@@ -460,7 +575,27 @@ QuickAction(name, label) {
         case "oc-web": OpenOCWebapp()
         case "oc-start": StartOCStack()
         case "config": OpenConfigWindow()
+        case "dc-ui": OpenDevCraft()
         default: ShowToast("Unknown action (" label "): " name)
+    }
+}
+
+OpenDevCraft() {
+    SplitPath(A_ScriptDir, , &toolsDir)
+    SplitPath(toolsDir, , &fleetRoot)
+    script := fleetRoot "\devcraft\start.ps1"
+    if !FileExist(script) {
+        ShowToast("DevCraft launcher not found")
+        Dbg("OpenDevCraft: missing " script)
+        return
+    }
+    try {
+        Run(A_ComSpec ' /c start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File "' script '"')
+        ShowToast("Opening DevCraft")
+        Dbg("OpenDevCraft: " script)
+    } catch as e {
+        ShowToast("DevCraft failed: " e.Message)
+        Dbg("OpenDevCraft: " e.Message)
     }
 }
 
@@ -476,7 +611,7 @@ OpenConfigWindow() {
     }
     MyCfg := Gui(, "Quick Rail Config")
     MyCfg.SetFont("s9", "Segoe UI")
-    MyCfg.Add("Text", "x12 y10 w556", "Label = button text. Target = URL, path, shell:AppsFolder ID, or action:export-md / oc-web / oc-start / config. Empty target = row skipped.")
+    MyCfg.Add("Text", "x12 y10 w556", "Label = button text. Target = URL, path, shell:AppsFolder ID, or action:export-md / oc-web / oc-start / dc-ui / config. Empty target = row skipped.")
     CFG_EDITS := []
     Loop QUICK_N {
         i := A_Index
@@ -677,13 +812,19 @@ ToggleAutoHide(*) {
 }
 
 IsTargetActive() {
-    global targetHwnd
-    if (WinActive("ahk_exe opencode.exe")) {
-        return true
+    global targetHwnd, MyGui, MyQuick, MyCfg
+    hwnd := WinExist("A")
+    if (hwnd) {
+        if ((MyGui && hwnd = MyGui.Hwnd) || (MyQuick && hwnd = MyQuick.Hwnd) || (MyCfg && hwnd = MyCfg.Hwnd))
+            return true
+        try exe := WinGetProcessName("ahk_id " hwnd)
+        catch
+            exe := ""
+        if (IsScrollHost(exe))
+            return true
     }
-    if (targetHwnd && WinExist("ahk_id " targetHwnd)) {
+    if (targetHwnd && WinExist("ahk_id " targetHwnd))
         return WinActive("ahk_id " targetHwnd) != 0
-    }
     return false
 }
 
@@ -721,6 +862,7 @@ RefreshVisibility() {
 }
 
 AutoHideTick() {
+    FollowHost()
     RefreshVisibility()
     ; Re-dock every tick: RustDesk viewport/display changes can move the main
     ; widget (snap, resolution switch) while the rail keeps stale coords.
@@ -745,8 +887,9 @@ PostWheel(delta) {
         ShowToast("No scroll target - WinExist found nothing. Press ^!w over target.")
         return false
     }
+    scrollHwnd := WheelTarget(targetHwnd)
     try {
-        WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " targetHwnd)
+        WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " scrollHwnd)
     } catch {
         ShowToast("Target lost - pick again with ^!w")
         targetHwnd := 0
@@ -758,7 +901,7 @@ PostWheel(delta) {
     lParam := (cy << 16) | (cx & 0xFFFF)
     wParam := delta << 16
     try {
-        PostMessage(0x020A, wParam, lParam, , "ahk_id " targetHwnd)
+        PostMessage(0x020A, wParam, lParam, , "ahk_id " scrollHwnd)
         return true
     } catch as e {
         ShowToast("Scroll post failed: " e.Message)
@@ -816,7 +959,7 @@ SendKey(keys) {
     }
     if (!targetHwnd) {
         Dbg("SendKey: no target, keys=" keys)
-        ShowToast("No target - press ^!w over OpenCode first")
+        ShowToast("No target - press ^!w over the editor first")
         return
     }
     try {
@@ -825,7 +968,7 @@ SendKey(keys) {
         WinActivate("ahk_id " targetHwnd)
         if (!WinWaitActive("ahk_id " targetHwnd, , 1)) {
             Dbg("SendKey: focus FAILED hwnd=" targetHwnd)
-            ShowToast("Target won't focus - press ^!w over OpenCode")
+            ShowToast("Target won't focus - press ^!w over the editor")
             return
         }
         Sleep(50)
