@@ -47,6 +47,9 @@ tmp/
 
 # Backup files
 *.bak
+*.bak.*
+*.bak-*
+*.bak-sync
 *.backup
 *_backup
 *_backup_*
