@@ -58,7 +58,7 @@ class GameStarter {
         this.gameList := [
             {name: "15-Puzzle", script: "PuzzleGame.ahk", category: "puzzle", description: "Slide tiles into order"},
             {name: "Animations", script: "fun_animations.ahk", category: "visual", description: "Cool visual effects"},
-            {name: "Chess", script: "chess_stockfish.ahk", category: "strategy", description: "Human vs human, legal moves"},
+            {name: "Chess", script: "chess_stockfish.ahk", category: "strategy", description: "White vs Stockfish. Help covers strength"},
             {name: "Coding Music", script: "dev_context_music.ahk", category: "music", description: "Focus music player"},
             {name: "Frogger", script: "classic_frogger.ahk", category: "arcade", description: "Cross road and river"},
             {name: "Mini Games", script: "mini_games_collection.ahk", category: "collection", description: "Reaction timer, number guess"},

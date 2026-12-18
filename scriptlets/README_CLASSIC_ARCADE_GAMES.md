@@ -39,24 +39,26 @@ A collection of classic arcade games recreated in AutoHotkey v2, showcasing the 
 - Press `SPACE` to start/pause, `R` to reset
 
 ### ♟️ **Chess with Stockfish** (`chess_stockfish.ahk`)
-- **Hotkeys**: `Ctrl+Alt+C` or `F7`
+- **Hotkeys**: `Ctrl+Win+C` opens the board. While it is focused, `n` starts a new game, `F1` opens Help, and `Escape` hides the board.
 - **Features**:
-  - Full chess game implementation
-  - Stockfish engine integration for AI opponent
-  - Multiple game modes (Human vs AI, Human vs Human, AI vs AI)
-  - Move validation and game state tracking
-  - FEN notation support
-  - Game history and captured pieces tracking
+  - You play White. Stockfish 17 plays Black.
+  - Strength list under the board, from 0 Beginner (Elo 1320) to 20 Full (Elo 3190).
+  - Default is 10 Club, Elo 2255. Every step below Full turns Stockfish's strength cap on. Full turns the cap off and thinks for one second.
+  - Legal moves, check, checkmate, and stalemate.
+  - The human side has no castling and no en passant. Stockfish may castle. Promotion is auto-queen.
+  - Help, also `F1`, is a paper-colored window. Titles are Gabriola. The notes and the left-hand list are Segoe Script.
+  - The list has three headings. The engine: what Stockfish is, and how this board uses it. Strength: the list, the Elo cap, and Full. Genealogy: Glaurung (2004), the fork announced 8 November 2008, Fishtest (early 2013), the neural net in Stockfish 12 (2 September 2020), and this copy, Stockfish 17.1.
 
 **Requirements**:
-- Download Stockfish from https://stockfishchess.org/download/
-- Place `stockfish.exe` in the scriptlets directory or engines subfolder
+- `stockfish.exe` in the scriptlets directory, next to `chess_stockfish.ahk`.
+- The build in that folder is Stockfish 17.1 from https://stockfishchess.org/download/
 
 **How to Play**:
-- Click on a piece to select it
-- Click on destination square to move
-- Game automatically switches between players
-- AI makes moves automatically when playing against computer
+- Click a white piece, then a destination square.
+- Stockfish answers after your move.
+- Change the strength list at any time. The next Stockfish move uses the new setting.
+- Press `n` to reset the board.
+- Press Help, or `F1`, for the note on the engine, the strength list, and the genealogy.
 
 ## 🎯 **Game Features**
 
@@ -79,7 +81,7 @@ A collection of classic arcade games recreated in AutoHotkey v2, showcasing the 
 ### 🧠 **AI Integration**
 - **Pong**: Adjustable difficulty AI opponent
 - **Frogger**: Progressive difficulty scaling
-- **Chess**: Full Stockfish engine integration
+- **Chess**: Stockfish 17.1. Default Club Elo 2255 with the strength cap on. Full is one second of uncapped search.
 
 ## 🚀 **Technical Implementation**
 
@@ -112,25 +114,25 @@ StartGameLoop() {
 ### **AI Implementation**
 - **Pong AI**: Ball-following with difficulty scaling
 - **Frogger AI**: Progressive obstacle spawning
-- **Chess AI**: Full Stockfish engine integration with FEN notation
+- **Chess AI**: Stockfish 17.1 over UCI. The strength list sets the Elo cap. Full disables the cap.
 
 ## 🎮 **Usage Instructions**
 
 ### **Starting Games**
 1. **Via Web Interface**: Click on the game card in `launcher_enhanced.html`
-2. **Via Hotkeys**: Use the assigned hotkeys (`F5`, `F6`, `F7`)
+2. **Via Hotkeys**: Pong is `Ctrl+Alt+P`. Chess is `Ctrl+Win+C`.
 3. **Via Native GUI**: Use `scriptlet_launcher_v2.ahk`
 
 ### **Game Controls**
 - **Pong**: `W`/`S` for paddle, `SPACE` for pause, `R` for reset
 - **Frogger**: Arrow keys for movement, `SPACE` for pause, `R` for reset
-- **Chess**: Click to select and move pieces, `SPACE` for pause, `R` for reset
+- **Chess**: Click a piece, then a destination. `n` new game, `F1` or Help for the note, `Escape` hides. Strength is the list under the board.
 
 ### **Settings and Configuration**
-- All games include settings menus accessible via `M` key
+- Pong and Frogger settings are described with those games. Chess has no M menu. Its strength is the list under the board, and Help explains that list.
 - Sound can be toggled on/off
 - Difficulty levels can be adjusted
-- Game modes can be changed
+- Chess has one mode: you play White, Stockfish plays Black.
 
 ## 🔧 **Development Notes**
 
@@ -184,4 +186,4 @@ The games prove that AutoHotkey is not just a scripting language, but a powerful
 
 These classic arcade games bring back the nostalgia of the golden age of arcade gaming, all implemented in AutoHotkey v2. Whether you're looking to relive childhood memories or just want to see what AutoHotkey can do, these games provide hours of entertainment!
 
-**Press `F5`, `F6`, or `F7` to start playing!** 🚀
+**Open Pong with `Ctrl+Alt+P` and Chess with `Ctrl+Win+C`.**
