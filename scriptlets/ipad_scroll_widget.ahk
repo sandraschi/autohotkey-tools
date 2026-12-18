@@ -13,7 +13,7 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: iPad Scroll Widget
-; @version: 1.7.12
+; @version: 1.7.14
 ; @description: Slim vertical touch widget for OpenCode, Grok Build, and Antigravity (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
 ; @description: Menu toggles a wide labeled quick-launch rail, bottom-aligned:
 ; @description: AHK dash, files, fleet, web, Claude, Antigravity, export current
@@ -89,6 +89,10 @@ global CFG_EDITS := []
 global SETTINGS_FILE := A_ScriptDir "\scroll_widget.ini"
 global fleetStarting := false
 global fleetWait := 0
+global ocStarting := false
+global ocWait := 0
+global ocFollow := ""
+global exportRaiseWait := 0
 global dcStarting := false
 global dcWait := 0
 global dcRaiseHwnd := 0
@@ -101,7 +105,7 @@ global wheelQueue := []
 SetWorkingDir(A_ScriptDir)
 
 LoadSettings()
-Dbg("startup: scroll-widget v1.7.12")
+Dbg("startup: scroll-widget v1.7.14")
 targetHwnd := ForegroundHost()
 if (!targetHwnd)
     targetHwnd := DetectTerminal()
@@ -838,9 +842,9 @@ OpenConfigWindow() {
     help .= "folder all work. A Microsoft Store app needs its shell:AppsFolder id.`n"
     help .= "%LOCALAPPDATA% and %USERPROFILE% are filled in when the button is pressed.`n`n"
     help .= "A target starting with action: runs a built-in step instead of a file:`n"
-    help .= "  action:export-md    save the open chat as Markdown`n"
-    help .= "  action:oc-web       open the OpenCode web app`n"
-    help .= "  action:oc-start     start the OpenCode stack`n"
+    help .= "  action:export-md    save the open chat as Markdown, open it in Notepad++, and bring it forward. Starts the API when it is down`n"
+    help .= "  action:oc-web       open the OpenCode web app. Starts the stack when the API is down`n"
+    help .= "  action:oc-start     start the API on port 10951 and the web app on port 10950`n"
     help .= "  action:dc-ui        open DevCraft, or bring it forward if it is open`n"
     help .= "  action:fleet        open the fleet launcher, starting it if it is down`n"
     help .= "  action:config       open this window`n`n"
@@ -955,15 +959,20 @@ HttpGet(url, timeoutMs := 5000) {
     return ""
 }
 
-ExportCurrentChat() {
+ExportCurrentChat(started := false) {
     ; Exports the most recently updated session as markdown via the
-    ; opencode-cli-mcp backend (:10951). File lands in ~/Downloads as
-    ; opencode-<slug>-<id8>.md (exporter default) - toast shows the path.
+    ; opencode-cli-mcp API (:10951). The page is :10950. File lands in
+    ; ~/Downloads as opencode-<slug>-<id8>.md - the toast shows the path.
     base := "http://127.0.0.1:10951"
-    ShowToast("Export: contacting backend...")
+    if (!started && HttpGet(base "/api/v1/health", 2000) = "") {
+        ShowToast("API down - starting OC stack, then exporting")
+        StartOCStack("export")
+        return
+    }
+    ShowToast("Export: contacting API...")
     list := HttpGet(base "/api/depot/sessions?sort=updated&limit=1", 15000)
     if (list = "") {
-        ShowToast("Backend :10951 down - tap OC Start first")
+        ShowToast("Export failed (no session list)")
         return
     }
     if (!RegExMatch(list, '"id"\s*:\s*"(ses_[^"]+)"', &m)) {
@@ -979,12 +988,64 @@ ExportCurrentChat() {
         return
     }
     if (RegExMatch(resp, '"path"\s*:\s*"((?:[^"\\]|\\.)*)"', &p)) {
-        path := StrReplace(p[1], "\\", "\")
+        path := StrReplace(StrReplace(p[1], "\\", "\"), "\/", "/")
         ShowToast("Saved: " path)
+        OpenExportInEditor(path)
     } else {
         ShowToast("Exported " SubStr(sid, 1, 12) " (path unknown)")
     }
     Dbg("ExportCurrentChat: done " sid)
+}
+
+ExportEditor() {
+    editor := EnvGet("AHK_EDITOR")
+    if (editor != "" && FileExist(editor))
+        return editor
+    fallback := "C:\Program Files\Notepad++\notepad++.exe"
+    return FileExist(fallback) ? fallback : ""
+}
+
+OpenExportInEditor(path) {
+    global exportRaiseWait
+    if (!FileExist(path)) {
+        ShowToast("Saved, file not found")
+        Dbg("OpenExportInEditor: missing " path)
+        return
+    }
+    editor := ExportEditor()
+    if (editor = "") {
+        ShowToast("Saved. Notepad++ was not found")
+        Dbg("OpenExportInEditor: no editor")
+        return
+    }
+    try {
+        Run(Format('"{1}" "{2}"', editor, path))
+    } catch as e {
+        ShowToast("Saved. Editor failed: " e.Message)
+        Dbg("OpenExportInEditor: " e.Message)
+        return
+    }
+    exportRaiseWait := 0
+    SetTimer(RaiseExportEditor, 200)
+    Dbg("OpenExportInEditor: " path)
+}
+
+RaiseExportEditor() {
+    global exportRaiseWait
+    exportRaiseWait++
+    try {
+        if (WinExist("ahk_exe notepad++.exe")) {
+            SetTimer(RaiseExportEditor, 0)
+            WinActivate("ahk_exe notepad++.exe")
+            Dbg("RaiseExportEditor: foreground")
+            return
+        }
+    }
+    if (exportRaiseWait >= 20) {
+        SetTimer(RaiseExportEditor, 0)
+        ShowToast("Saved. Notepad++ did not come forward")
+        Dbg("RaiseExportEditor: timed out")
+    }
 }
 
 OpenFleetApp() {
@@ -1041,27 +1102,69 @@ OpenFleetWhenUp() {
 }
 
 OpenOCWebapp() {
-    ; Opens the OC webapp (:10950) when the backend answers, else offers
-    ; the stack start instead of a dead browser tab.
+    ; Opens the page on :10950 when the API answers. Otherwise start.ps1
+    ; brings up the API and the page, and opens the browser when ready.
     base := "http://127.0.0.1:10951"
     if (HttpGet(base "/api/v1/health", 2000) != "") {
         Run("http://127.0.0.1:10950")
     } else {
-        ShowToast("Backend down - starting OC stack...")
+        ShowToast("API down - starting OC stack...")
         StartOCStack()
     }
 }
 
-StartOCStack() {
-    ; Full stack: opencode serve :4097 + backend :10951 + frontend :10950.
-    ; Takes ~30s; progress shows in the opened PowerShell window.
-    try {
-        Run('powershell.exe -NoExit -File "D:\Dev\repos\opencode-cli-mcp\start.ps1"', "D:\Dev\repos\opencode-cli-mcp")
-        ShowToast("OC stack starting - webapp in ~30s")
-    } catch as e {
-        ShowToast("Start failed: " e.Message)
+StartOCStack(follow := "") {
+    ; start.ps1 starts the API on :10951 and the web app on :10950.
+    ; OpenCode serve on :4097 is started later by the API, on the first tool call.
+    ; follow "export" waits for the API and then exports, without opening a browser.
+    global ocStarting, ocWait, ocFollow
+    if (follow != "")
+        ocFollow := follow
+    if (ocStarting) {
+        ShowToast("OC stack is still starting")
+        return
     }
-    Dbg("StartOCStack")
+    ocStarting := true
+    ocWait := 0
+    extra := (follow = "export") ? " -NoBrowser" : ""
+    try {
+        Run('powershell.exe -NoExit -File "D:\Dev\repos\opencode-cli-mcp\start.ps1"' extra, "D:\Dev\repos\opencode-cli-mcp")
+        if (follow = "export")
+            ShowToast("OC stack starting, then the chat exports")
+        else
+            ShowToast("OC stack starting - webapp in ~30s")
+    } catch as e {
+        ocStarting := false
+        ShowToast("Start failed: " e.Message)
+        Dbg("StartOCStack: " e.Message)
+        return
+    }
+    SetTimer(OpenOCWhenUp, 3000)
+    Dbg("StartOCStack follow=" follow)
+}
+
+OpenOCWhenUp() {
+    global ocStarting, ocWait, ocFollow
+    ocWait++
+    if (HttpGet("http://127.0.0.1:10951/api/v1/health", 2000) != "") {
+        SetTimer(OpenOCWhenUp, 0)
+        ocStarting := false
+        follow := ocFollow
+        ocFollow := ""
+        if (follow = "export")
+            ExportCurrentChat(true)
+        else
+            ShowToast("OC stack is up")
+        Dbg("OpenOCWhenUp: up follow=" follow)
+        return
+    }
+    if (ocWait >= 40) {
+        SetTimer(OpenOCWhenUp, 0)
+        ocStarting := false
+        ocFollow := ""
+        ShowToast("OC stack did not answer on port 10951")
+        Dbg("OpenOCWhenUp: timed out")
+    }
 }
 
 ModeSuffix() {

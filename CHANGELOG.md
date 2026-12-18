@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **iPad Scroll Widget** (`ipad_scroll_widget.ahk`, v1.7.12): On OpenCode, Cursor, and Antigravity the arrows, Top, and End scroll with a real mouse wheel at the middle of that window, then the cursor is put back. Arrow keys stay for a terminal. The Dev rail button brings an open DevCraft window forward, and starts then maximizes it when none is open. The rail is sized from the window DPI so all ten buttons fit.
+- **iPad Scroll Widget** (`ipad_scroll_widget.ahk`, v1.7.14): Export chat starts the API on port 10951 when it is down, then opens the saved Markdown in Notepad++ and brings that window forward.
 
 ## [2026-09-22]
 
