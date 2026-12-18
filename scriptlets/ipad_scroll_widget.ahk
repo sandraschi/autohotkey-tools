@@ -13,7 +13,7 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: iPad Scroll Widget
-; @version: 1.7.9
+; @version: 1.7.10
 ; @description: Slim vertical touch widget for OpenCode, Grok Build, and Antigravity (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
 ; @description: Menu toggles a wide labeled quick-launch rail, bottom-aligned:
 ; @description: AHK dash, files, fleet, web, Claude, Antigravity, export current
@@ -94,7 +94,7 @@ global fleetWait := 0
 SetWorkingDir(A_ScriptDir)
 
 LoadSettings()
-Dbg("startup: scroll-widget v1.7.9")
+Dbg("startup: scroll-widget v1.7.10")
 targetHwnd := ForegroundHost()
 if (!targetHwnd)
     targetHwnd := DetectTerminal()
@@ -551,24 +551,24 @@ BuildQuick() {
     Dbg("BuildQuick: rows=" rows " outer=" QUICK_W "x" QUICK_H " scale=" RailScale())
 }
 
-; Gui.GetPos is in script pixels. SetWindowPos is raw pixels. On a 150%
-; display those differ, and using the script height clips the last rows.
+; Gui layout is in script pixels. SetWindowPos takes raw pixels. Comparing
+; GetPos with WinGetPos used to reveal that, but both now report the same
+; units, so the scale stuck at 1 and the rail window was too short for the
+; last rows (10 buttons, about 7 visible at 150%).
 RailScale() {
     global RAIL_SCALE, MyGui
     if (RAIL_SCALE > 0)
         return RAIL_SCALE
-    RAIL_SCALE := 1
-    if (!MyGui)
-        return RAIL_SCALE
-    sh := 0
-    ph := 0
-    try {
-        MyGui.GetPos(,,, &sh)
-        WinGetPos(,,, &ph, "ahk_id " MyGui.Hwnd)
-        if (sh > 0 && ph > sh)
-            RAIL_SCALE := ph / sh
+    hwnd := MyGui ? MyGui.Hwnd : 0
+    dpi := 0
+    if (hwnd) {
+        try dpi := DllCall("GetDpiForWindow", "ptr", hwnd, "uint")
     }
-    return RAIL_SCALE
+    if (dpi >= 96) {
+        RAIL_SCALE := dpi / 96.0
+        return RAIL_SCALE
+    }
+    return 1
 }
 
 PointOnMonitor(px, py) {
