@@ -606,14 +606,17 @@
     },
     "chess_stockfish": {
       "name": "Chess Game",
-      "version": "1.1.0",
-      "description": "Human-vs-human chess with legal-move validation, turn tracking, captures and auto-queen promotion",
+      "version": "1.2.1",
+      "description": "You play White against Stockfish 17. Strength list under the board, 0 Beginner Elo 1320 through 20 Full. Default 10 Club Elo 2255 with the strength cap on. Full turns the cap off and thinks for one second. Help (F1) has three parts: the engine, the strength list, and the genealogy. Titles are Gabriola, the notes are Segoe Script.",
       "category": "games",
       "author": "Sandra",
-      "dependencies": [],
+      "dependencies": [
+        "stockfish.exe"
+      ],
       "hotkeys": [
         "^#c show",
-        "n new game"
+        "n new game",
+        "F1 help"
       ],
       "enabled": true,
       "priority": 87,
@@ -1050,8 +1053,8 @@
     },
     "ipad_scroll_widget": {
       "name": "iPad Scroll Widget",
-      "version": "1.7.0",
-      "description": "Slim vertical touch widget for iPad-as-second-screen + RustDesk: wide labeled quick-launch rail with built-in AHK config window (no INI hacking), bottom-aligned, split transparency, Top/End follow working channel, Copy/Paste/Cfg touch buttons, narrow rail",
+      "version": "1.7.2",
+      "description": "Slim vertical touch widget for iPad-as-second-screen + RustDesk. Follows the focused OpenCode, Cursor, or Antigravity window. Wide labeled quick-launch rail with built-in AHK config window, bottom-aligned, split transparency, Top/End follow working channel, Copy/Paste/Cfg touch buttons, narrow rail",
       "category": "widgets",
       "author": "Sandra",
       "dependencies": [],
@@ -1073,14 +1076,16 @@
         "widget",
         "rustdesk",
         "opencode",
+        "cursor",
+        "antigravity",
         "touch",
         "a11y"
       ]
     },
     "opencode_typo_watcher": {
       "name": "OpenCode Typo Watcher",
-      "version": "1.0.0",
-      "description": "Keystroke-level autocorrect scoped to OpenCode.exe: classic transpositions plus Sandra's personal typo list",
+      "version": "1.0.1",
+      "description": "Keystroke-level autocorrect scoped to opencode-desktop.exe (OpenCode 2.6) and older OpenCode.exe: classic transpositions plus Sandra's personal typo list",
       "category": "utilities",
       "author": "Sandra",
       "dependencies": [],

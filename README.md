@@ -39,10 +39,10 @@ Manual alternative:
 
 ## OpenCode helpers
 
-Two scripts for driving OpenCode (AI coding TUI) from Windows, including over RustDesk + iPad touch where the TUI scrollbar is a few px wide and unhittable:
+Two scripts for driving OpenCode from Windows over RustDesk + iPad touch, where the scrollbar is a few px wide and unhittable. The scroll strip also follows the focused Cursor or Antigravity window:
 
-* `scriptlets/ipad_scroll_widget.ahk` (v1.7.0) - 48px always-on-top touch strip: PgUp/Up/Down/PgDn (wheel `PostMessage`, no scrollbar hit needed; key mode via `SendKey` toggle), Top/End (follow the working channel), Copy/Paste (sent through the target-activate channel), Cfg (opens the rail config window), Menu (toggles wide labeled quick-launch rail, bottom-aligned: AHK dashboard, files, fleet webapp, sandraschi.com, Claude, Antigravity, export current chat to MD, OC webapp with auto-start, OC stack start, Config - rail edited in a built-in AHK config window, persisted to `scroll_widget.ini`). Hotkeys: `^!s` toggle, `^!w` pick target, `^!m` snap to OpenCode edge, `^!k` wheel/key mode, `^!a` auto-hide, `^!q` quick rail, `^!e` export chat MD, `^!o` rail config. Position/mode/alpha persist in `scriptlets/scroll_widget.ini`. Frame is transparency-keyed out, buttons stay opaque.
-* `scriptlets/opencode_typo_watcher.ahk` - keystroke autocorrect scoped to `OpenCode.exe` only (`teh` -> `the`, plus a personal typo list).
+* `scriptlets/ipad_scroll_widget.ahk` (v1.7.2) - 48px always-on-top touch strip: PgUp/Up/Down/PgDn (wheel `PostMessage`, no scrollbar hit needed; key mode via `SendKey` toggle), Top/End (follow the working channel), Copy/Paste (sent through the target-activate channel), Cfg (opens the rail config window), Menu (toggles wide labeled quick-launch rail, bottom-aligned: AHK dashboard, files, fleet webapp, sandraschi.com, Claude, Antigravity, export current chat to MD, OC webapp with auto-start, OC stack start, Config - rail edited in a built-in AHK config window, persisted to `scroll_widget.ini`). Hotkeys: `^!s` toggle, `^!w` pick target, `^!m` snap to the focused OpenCode, Cursor, or Antigravity window, `^!k` wheel/key mode, `^!a` auto-hide, `^!q` quick rail, `^!e` export chat MD, `^!o` rail config. Position/mode/alpha persist in `scriptlets/scroll_widget.ini`. Frame is transparency-keyed out, buttons stay opaque.
+* `scriptlets/opencode_typo_watcher.ahk` - keystroke autocorrect scoped to the OpenCode desktop (`opencode-desktop.exe`, older installs `OpenCode.exe`). `teh` -> `the`, plus a personal typo list.
 
 Run (AutoHotkey v2 required):
 
@@ -105,7 +105,7 @@ All of them launch from the Scriptlet Launcher's **Games** tab.
 
 | Game | File | How it plays |
 |---|---|---|
-| Chess (human vs human) | `chess_stockfish.ahk` | Click a piece, then a destination (`^#c` opens) |
+| Chess vs Stockfish | `chess_stockfish.ahk` | You play White. Strength list under the board: 0 Beginner (Elo 1320) to 20 Full (Elo 3190). Default 10 Club, Elo 2255, strength cap on. Full turns the cap off and thinks for one second. Help (also `F1`) opens a note in Gabriola and Segoe Script: the engine, the strength list, and the genealogy. `^#c` opens, `n` new game. Needs `stockfish.exe` beside the script. |
 | Pong | `classic_pong.ahk` | Mouse or arrow keys |
 | Tetris | `tetris_classic.ahk` | Arrow keys, P pause, R restart |
 | Frogger | `classic_frogger.ahk` | Arrow keys, animated road |
