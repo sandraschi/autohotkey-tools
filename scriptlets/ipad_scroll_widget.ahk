@@ -13,7 +13,7 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: iPad Scroll Widget
-; @version: 1.7.6
+; @version: 1.7.9
 ; @description: Slim vertical touch widget for OpenCode, Grok Build, and Antigravity (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
 ; @description: Menu toggles a wide labeled quick-launch rail, bottom-aligned:
 ; @description: AHK dash, files, fleet, web, Claude, Antigravity, export current
@@ -85,6 +85,8 @@ global QUICK := []
 global MyCfg := 0
 global CFG_EDITS := []
 global SETTINGS_FILE := A_ScriptDir "\scroll_widget.ini"
+global fleetStarting := false
+global fleetWait := 0
 
 ; ==============================================================================
 ; Startup
@@ -92,7 +94,7 @@ global SETTINGS_FILE := A_ScriptDir "\scroll_widget.ini"
 SetWorkingDir(A_ScriptDir)
 
 LoadSettings()
-Dbg("startup: scroll-widget v1.7.6")
+Dbg("startup: scroll-widget v1.7.9")
 targetHwnd := ForegroundHost()
 if (!targetHwnd)
     targetHwnd := DetectTerminal()
@@ -113,7 +115,12 @@ Hotkey("^!k", ToggleScrollMode)
 Hotkey("^!a", ToggleAutoHide)
 Hotkey("^!q", ToggleQuick)
 Hotkey("^!e", (*) => ExportCurrentChat())
+; Ctrl+Alt+O opens the rail config, except while OpenCode is in front.
+; A bare Hotkey() call registers the chord with the OS, which swallows it
+; before the sidebar hook (same chord, OpenCode only) can see it.
+#HotIf !WinActive("ahk_exe opencode-desktop.exe") && !WinActive("ahk_exe OpenCode.exe")
 Hotkey("^!o", (*) => OpenConfigWindow())
+#HotIf
 SetTimer(AutoHideTick, 500)
 OnExit(SaveOnExit)
 
@@ -150,7 +157,10 @@ FindVisibleWindow(exeList) {
 }
 
 IsScrollHost(exe) {
-    for _, name in ["OpenCode.exe", "Cursor.exe", "Antigravity.exe"] {
+    ; OpenCode 2.6 renamed the desktop host from OpenCode.exe to
+    ; opencode-desktop.exe (class RuneWindow, title "OpenCode").
+    ; The old name stays so an older install still matches.
+    for _, name in ["opencode-desktop.exe", "OpenCode.exe", "Cursor.exe", "Antigravity.exe"] {
         if (exe = name)
             return true
     }
@@ -226,7 +236,7 @@ WheelTarget(top) {
 
 DetectTerminal() {
     ; Fallback when no editor is in front. OpenCode, then Grok Build (Cursor.exe), then Antigravity.
-    hwnd := FindVisibleWindow(["OpenCode.exe", "Cursor.exe", "Antigravity.exe"])
+    hwnd := FindVisibleWindow(["opencode-desktop.exe", "OpenCode.exe", "Cursor.exe", "Antigravity.exe"])
     if (hwnd)
         return hwnd
     hwnd := FindTitledWindow("Grok Build")
@@ -252,7 +262,7 @@ HostLabel(exe) {
         return "Grok"
     if (exe = "Antigravity.exe")
         return "AGY"
-    if (exe = "OpenCode.exe")
+    if (exe = "OpenCode.exe" || exe = "opencode-desktop.exe")
         return "OpenCode"
     if (SubStr(exe, -3) = ".exe")
         exe := SubStr(exe, 1, StrLen(exe) - 4)
@@ -273,7 +283,7 @@ DefaultQuickSlot(i) {
     switch i {
         case 1: return "AHK dash|" DASHBOARD_URL
         case 2: return "Files|explorer.exe"
-        case 3: return "Fleet app|http://127.0.0.1:11237"
+        case 3: return "Fleet|action:fleet"
         case 4: return "Web|https://sandraschi.com"
         case 5: return "Claude|shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"
         case 6: return "Antigravity|%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe"
@@ -701,6 +711,7 @@ QuickAction(name, label) {
         case "oc-start": StartOCStack()
         case "config": OpenConfigWindow()
         case "dc-ui": OpenDevCraft()
+        case "fleet": OpenFleetApp()
         default: ShowToast("Unknown action (" label "): " name)
     }
 }
@@ -736,8 +747,27 @@ OpenConfigWindow() {
     }
     MyCfg := Gui(, "Quick Rail Config")
     MyCfg.SetFont("s9", "Segoe UI")
-    MyCfg.Add("Text", "x12 y10 w556", "Label = button text. Target = URL, path, shell:AppsFolder ID, or action:export-md / oc-web / oc-start / dc-ui / config. Empty target = row skipped.")
+    ; +0x2000 (SS_EDITCONTROL) keeps the line breaks. The height has to fit
+    ; every line; a Text control clips whatever does not fit, it does not grow.
+    help := "Each row is one button on the rail. Label is what the button says.`n"
+    help .= "Leave Target empty and that row is left off the rail.`n`n"
+    help .= "Target is started as you typed it. A web address, a program path, and a`n"
+    help .= "folder all work. A Microsoft Store app needs its shell:AppsFolder id.`n"
+    help .= "%LOCALAPPDATA% and %USERPROFILE% are filled in when the button is pressed.`n`n"
+    help .= "A target starting with action: runs a built-in step instead of a file:`n"
+    help .= "  action:export-md    save the open chat as Markdown`n"
+    help .= "  action:oc-web       open the OpenCode web app`n"
+    help .= "  action:oc-start     start the OpenCode stack`n"
+    help .= "  action:dc-ui        open DevCraft`n"
+    help .= "  action:fleet        open the fleet launcher, starting it if it is down`n"
+    help .= "  action:config       open this window`n`n"
+    help .= "Save writes the buttons and rebuilds the rail immediately.`n"
+    help .= "Reset defaults fills these boxes. Press Save to keep that fill."
+    MyCfg.Add("Text", "x12 y10 w556 h294 +0x2000", help)
     CFG_EDITS := []
+    row0 := 316
+    MyCfg.Add("Text", Format("x40 y{1} w150", row0), "Label")
+    MyCfg.Add("Text", Format("x196 y{1} w360", row0), "Target")
     Loop QUICK_N {
         i := A_Index
         lab := ""
@@ -746,13 +776,13 @@ OpenConfigWindow() {
             lab := QUICK[i]["label"]
             tgt := QUICK[i]["target"]
         }
-        yy := 34 + (i - 1) * 28
+        yy := row0 + 18 + (i - 1) * 28
         MyCfg.Add("Text", Format("x12 y{1} w24", yy + 3), "q" i)
         eLab := MyCfg.Add("Edit", Format("x40 y{1} w150 h23", yy), lab)
         eTgt := MyCfg.Add("Edit", Format("x196 y{1} w360 h23", yy), tgt)
         CFG_EDITS.Push(Map("label", eLab, "target", eTgt))
     }
-    by := 34 + QUICK_N * 28 + 6
+    by := row0 + 18 + QUICK_N * 28 + 6
     bSave := MyCfg.Add("Button", Format("x40 y{1} w120 h28 Default", by), "Save")
     bSave.OnEvent("Click", (*) => SaveConfigWindow())
     bReset := MyCfg.Add("Button", Format("x170 y{1} w120 h28", by), "Reset defaults")
@@ -872,6 +902,59 @@ ExportCurrentChat() {
         ShowToast("Exported " SubStr(sid, 1, 12) " (path unknown)")
     }
     Dbg("ExportCurrentChat: done " sid)
+}
+
+OpenFleetApp() {
+    ; The page is the Vite dev server on :11237. Nothing listens there
+    ; until this starts it. start.ps1 goes through uv, and uv cannot open
+    ; its cache lock on this machine, so the venv python is used directly.
+    global fleetStarting, fleetWait
+    url := "http://127.0.0.1:11237/"
+    if (HttpGet(url, 1500) != "") {
+        Run(url)
+        return
+    }
+    if (fleetStarting) {
+        ShowToast("Fleet launcher is still starting")
+        return
+    }
+    fleetStarting := true
+    fleetWait := 0
+    root := "D:\Dev\repos\fleet-launcher-mcp"
+    py := root "\.venv\Scripts\python.exe"
+    try {
+        if (FileExist(py)) {
+            Run(Format('"{1}" -m uvicorn fleet_launcher_mcp.server:app --host 127.0.0.1 --port 11238 --log-level info', py), root)
+            Run(A_ComSpec ' /c npm run dev -- --port 11237 --host 127.0.0.1', root "\web_sota")
+        } else {
+            Run('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' root '\start.ps1" -NoBrowser', root)
+        }
+        ShowToast("Fleet launcher starting")
+    } catch as e {
+        fleetStarting := false
+        ShowToast("Fleet start failed: " e.Message)
+        Dbg("OpenFleetApp: " e.Message)
+        return
+    }
+    SetTimer(OpenFleetWhenUp, 3000)
+    Dbg("OpenFleetApp: start")
+}
+
+OpenFleetWhenUp() {
+    global fleetStarting, fleetWait
+    fleetWait++
+    if (HttpGet("http://127.0.0.1:11237/", 800) != "") {
+        SetTimer(OpenFleetWhenUp, 0)
+        fleetStarting := false
+        Run("http://127.0.0.1:11237/")
+        ShowToast("Fleet launcher is up")
+        return
+    }
+    if (fleetWait >= 20) {
+        SetTimer(OpenFleetWhenUp, 0)
+        fleetStarting := false
+        ShowToast("Fleet launcher did not answer on port 11237")
+    }
 }
 
 OpenOCWebapp() {

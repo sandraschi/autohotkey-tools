@@ -13,8 +13,9 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: OpenCode Typo Watcher
-; @version: 1.0.0
-; @description: Keystroke-level autocorrect scoped to OpenCode.exe: classic
+; @version: 1.0.1
+; @description: Keystroke-level autocorrect scoped to opencode-desktop.exe
+; @description: (OpenCode 2.6) and older OpenCode.exe: classic
 ; @description: transpositions plus Sandra's personal list. Fires on word
 ; @description: end-chars (space, comma, period, Enter). Toggle stats with ^!t.
 ; @category: utilities
@@ -24,13 +25,19 @@ OnError(_CatchBootError)
 ; ==============================================================================
 ;
 ; Why this exists: the OpenCode TUI has no spellcheck, browser spellcheck
-; does not apply to OpenCode.exe, and TUI plugins (v1.18.x) can only toast,
+; does not apply to the desktop window, and TUI plugins (v1.18.x) can only toast,
 ; not underline. This runs on Goliath where the keystrokes land, so it
 ; works over RustDesk too. Launch/kill via the scriptlet dashboard like
 ; any other scriptlet. Edit the PERSONAL section below freely.
 
+; OpenCode 2.6 renamed the desktop host to opencode-desktop.exe.
+; OpenCode.exe remains so an older install still matches.
+IsOpenCodeActive() {
+    return WinActive("ahk_exe opencode-desktop.exe") || WinActive("ahk_exe OpenCode.exe")
+}
+
 ; Scoped: only inside the OpenCode window. Nothing fires elsewhere.
-#HotIf WinActive("ahk_exe OpenCode.exe")
+#HotIf IsOpenCodeActive()
 
 ; --- Classics: transpositions and doubled letters (need an end-char) ---
 ::teh::the
@@ -80,10 +87,10 @@ OnError(_CatchBootError)
 Hotkey("^!t", ShowStats)
 
 ShowStats(*) {
-    if WinActive("ahk_exe OpenCode.exe") {
+    if (IsOpenCodeActive()) {
         ShowToast("Typo watcher armed for this window")
     } else {
-        ShowToast("Typo watcher running (fires only in OpenCode.exe)")
+        ShowToast("Typo watcher running (fires only in the OpenCode window)")
     }
 }
 
