@@ -13,14 +13,16 @@ OnError(_CatchBootError)
 
 ; ==============================================================================
 ; @name: iPad Scroll Widget
-; @version: 1.7.10
+; @version: 1.7.12
 ; @description: Slim vertical touch widget for OpenCode, Grok Build, and Antigravity (also great over RustDesk/iPad): PgUp, Up, Down, PgDn, Top, End, Menu, Copy, Paste, Cfg.
 ; @description: Menu toggles a wide labeled quick-launch rail, bottom-aligned:
 ; @description: AHK dash, files, fleet, web, Claude, Antigravity, export current
-; @description: chat to MD, OC webapp (starts stack if down), OC stack start, DevCraft.
+; @description: chat to MD, OC webapp (starts stack if down), OC stack start,
+; @description: DevCraft (forward if open, else start and maximize).
 ; @description: Rail edited in a built-in config window (Config button),
 ; @description: persisted to scroll_widget.ini. Split transparency,
-; @description: Electron-aware target scan, Top/End follow the working channel.
+; @description: On OpenCode, Cursor, and Antigravity the arrows, Top, and End
+; @description: scroll with a real mouse wheel. A terminal still uses key mode.
 ; @category: utilities
 ; @author: Sandra
 ; @hotkeys: ^!s toggle  ^!w pick target  ^!m snap  ^!k wheel/key  ^!a autohide  ^!q quick rail  ^!e export chat MD  ^!o rail config
@@ -87,6 +89,11 @@ global CFG_EDITS := []
 global SETTINGS_FILE := A_ScriptDir "\scroll_widget.ini"
 global fleetStarting := false
 global fleetWait := 0
+global dcStarting := false
+global dcWait := 0
+global dcRaiseHwnd := 0
+global dcRaiseMax := false
+global wheelQueue := []
 
 ; ==============================================================================
 ; Startup
@@ -94,7 +101,7 @@ global fleetWait := 0
 SetWorkingDir(A_ScriptDir)
 
 LoadSettings()
-Dbg("startup: scroll-widget v1.7.10")
+Dbg("startup: scroll-widget v1.7.12")
 targetHwnd := ForegroundHost()
 if (!targetHwnd)
     targetHwnd := DetectTerminal()
@@ -716,7 +723,59 @@ QuickAction(name, label) {
     }
 }
 
+FindDevCraft() {
+    ; devcraft.exe also owns a visible winit helper with an empty title.
+    ; The cockpit is the window titled DevCraft.
+    try hwnd := WinExist("DevCraft ahk_exe devcraft.exe")
+    catch
+        return 0
+    return hwnd ? hwnd : 0
+}
+
+RaiseDevCraft(hwnd, maximize := false) {
+    try {
+        if (WinGetMinMax("ahk_id " hwnd) = -1)
+            WinRestore("ahk_id " hwnd)
+        WinActivate("ahk_id " hwnd)
+        if (maximize)
+            WinMaximize("ahk_id " hwnd)
+        return true
+    } catch as e {
+        Dbg("RaiseDevCraft: " e.Message)
+        return false
+    }
+}
+
+QueueRaiseDevCraft(hwnd, maximize) {
+    ; The rail click takes focus back when the handler returns, so the
+    ; activate has to happen after that.
+    global dcRaiseHwnd, dcRaiseMax
+    dcRaiseHwnd := hwnd
+    dcRaiseMax := maximize
+    SetTimer(DoRaiseDevCraft, -60)
+}
+
+DoRaiseDevCraft() {
+    global dcRaiseHwnd, dcRaiseMax
+    hwnd := dcRaiseHwnd
+    dcRaiseHwnd := 0
+    if (hwnd)
+        RaiseDevCraft(hwnd, dcRaiseMax)
+}
+
 OpenDevCraft() {
+    global dcStarting, dcWait
+    hwnd := FindDevCraft()
+    if (hwnd) {
+        QueueRaiseDevCraft(hwnd, false)
+        ShowToast("DevCraft")
+        Dbg("OpenDevCraft: foreground " hwnd)
+        return
+    }
+    if (dcStarting) {
+        ShowToast("DevCraft is still starting")
+        return
+    }
     SplitPath(A_ScriptDir, , &toolsDir)
     SplitPath(toolsDir, , &fleetRoot)
     script := fleetRoot "\devcraft\start.ps1"
@@ -726,12 +785,36 @@ OpenDevCraft() {
         return
     }
     try {
+        dcStarting := true
+        dcWait := 0
         Run(A_ComSpec ' /c start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File "' script '"')
         ShowToast("Opening DevCraft")
-        Dbg("OpenDevCraft: " script)
+        Dbg("OpenDevCraft: starting " script)
+        SetTimer(OpenDevCraftWhenUp, 500)
     } catch as e {
+        dcStarting := false
         ShowToast("DevCraft failed: " e.Message)
         Dbg("OpenDevCraft: " e.Message)
+    }
+}
+
+OpenDevCraftWhenUp() {
+    global dcStarting, dcWait
+    dcWait++
+    hwnd := FindDevCraft()
+    if (hwnd) {
+        SetTimer(OpenDevCraftWhenUp, 0)
+        dcStarting := false
+        QueueRaiseDevCraft(hwnd, true)
+        ShowToast("DevCraft")
+        Dbg("OpenDevCraft: started " hwnd)
+        return
+    }
+    if (dcWait >= 180) {
+        SetTimer(OpenDevCraftWhenUp, 0)
+        dcStarting := false
+        ShowToast("DevCraft did not open")
+        Dbg("OpenDevCraft: timed out")
     }
 }
 
@@ -758,7 +841,7 @@ OpenConfigWindow() {
     help .= "  action:export-md    save the open chat as Markdown`n"
     help .= "  action:oc-web       open the OpenCode web app`n"
     help .= "  action:oc-start     start the OpenCode stack`n"
-    help .= "  action:dc-ui        open DevCraft`n"
+    help .= "  action:dc-ui        open DevCraft, or bring it forward if it is open`n"
     help .= "  action:fleet        open the fleet launcher, starting it if it is down`n"
     help .= "  action:config       open this window`n`n"
     help .= "Save writes the buttons and rebuilds the rail immediately.`n"
@@ -1085,41 +1168,107 @@ AutoHideTick() {
 ; Wheel is hover-based: works wherever the cursor sits, regardless of which
 ; control has keyboard focus. Keys need the right control focused (in OpenCode
 ; the input box eats PgUp). Top/End follow the same rule via WheelBurst.
-PostWheel(delta) {
+; OpenCode and Cursor keep the keyboard in the prompt or the session list.
+; Up is a no-op there (or it recalls a prompt). The transcript only moves
+; for a wheel post. Arrow keys stay for a real terminal, where the wheel
+; never reaches the TUI.
+UsesWheel() {
+    global ScrollMode
+    if (ScrollMode != "keys")
+        return true
+    hwnd := EnsureTarget()
+    if (!hwnd)
+        return true
+    try exe := WinGetProcessName("ahk_id " hwnd)
+    catch
+        return true
+    return IsScrollHost(exe)
+}
+
+EnsureTarget() {
     global targetHwnd
     if (!targetHwnd || !WinExist("ahk_id " targetHwnd)) {
         targetHwnd := DetectTerminal()
         UpdateTargetLabel()
     }
-    if (!targetHwnd) {
-        ShowToast("No scroll target - WinExist found nothing. Press ^!w over target.")
+    return targetHwnd
+}
+
+; Rune and Chromium ignore a posted WM_MOUSEWHEEL. A real wheel event,
+; with the cursor over the editor, is what actually moves the transcript.
+; The cursor is put back where the finger left it.
+WheelPoint(&cx, &cy) {
+    global targetHwnd
+    cx := 0
+    cy := 0
+    if (!EnsureTarget()) {
+        ShowToast("No scroll target - press ^!w over the editor")
         return false
     }
-    scrollHwnd := WheelTarget(targetHwnd)
-    try {
-        WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " scrollHwnd)
-    } catch {
+    try WinGetPos(&wx, &wy, &ww, &wh, "ahk_id " targetHwnd)
+    catch {
         ShowToast("Target lost - pick again with ^!w")
         targetHwnd := 0
         UpdateTargetLabel()
         return false
     }
+    if (ww < 200 || wh < 200 || wx < -500 || wy < -500)
+        return false
     cx := wx + ww // 2
     cy := wy + wh // 2
-    lParam := (cy << 16) | (cx & 0xFFFF)
-    wParam := delta << 16
-    try {
-        PostMessage(0x020A, wParam, lParam, , "ahk_id " scrollHwnd)
-        return true
-    } catch as e {
-        ShowToast("Scroll post failed: " e.Message)
+    try WinActivate("ahk_id " targetHwnd)
+    if !WinWaitActive("ahk_id " targetHwnd, , 1)
         return false
+    Sleep(80)
+    return true
+}
+
+EmitWheel(delta) {
+    DllCall("mouse_event", "UInt", 0x800, "UInt", 0, "UInt", 0, "Int", delta, "UPtr", 0)
+}
+
+RememberCursor(&ox, &oy) {
+    pt := Buffer(8, 0)
+    DllCall("GetCursorPos", "ptr", pt)
+    ox := NumGet(pt, 0, "int")
+    oy := NumGet(pt, 4, "int")
+}
+
+PostWheel(delta) {
+    global wheelQueue
+    wheelQueue.Push(delta)
+    ; Run after the button click returns. A wheel injected inside the click
+    ; is still in the queue when the cursor is put back, so it lands on the
+    ; strip and the transcript does not move.
+    SetTimer(RunWheelQueue, -40)
+    return true
+}
+
+RunWheelQueue() {
+    global wheelQueue, targetHwnd
+    batch := wheelQueue
+    wheelQueue := []
+    if (batch.Length = 0)
+        return
+    if (!WheelPoint(&cx, &cy))
+        return
+    RememberCursor(&ox, &oy)
+    try {
+        DllCall("SetCursorPos", "int", cx, "int", cy)
+        Sleep(60)
+        for delta in batch {
+            EmitWheel(delta)
+            Sleep(30)
+        }
+        Sleep(150)
+    } finally {
+        DllCall("SetCursorPos", "int", ox, "int", oy)
     }
+    Dbg("RunWheelQueue: n=" batch.Length " at " cx "," cy " hwnd=" targetHwnd)
 }
 
 ScrollWheel(keyName) {
-    global ScrollMode
-    if (ScrollMode = "keys") {
+    if (!UsesWheel()) {
         switch keyName {
             case "PgUp": SendKey("{PgUp}")
             case "PgDn": SendKey("{PgDn}")
@@ -1130,29 +1279,27 @@ ScrollWheel(keyName) {
         return
     }
     switch keyName {
-        case "PgUp": delta := 360
-        case "Up": delta := 120
-        case "Down": delta := -120
-        case "PgDn": delta := -360
+        case "PgUp":
+            delta := 360
+            steps := 3
+        case "Up":
+            delta := 360
+            steps := 1
+        case "Down":
+            delta := -360
+            steps := 1
+        case "PgDn":
+            delta := -360
+            steps := 3
         default: return
     }
-    PostWheel(delta)
+    Loop steps
+        PostWheel(delta)
 }
 
-WheelBurst(delta, count := 30) {
-    ; Jump-to-extent on the wheel channel: N posts, small gap so Electron
-    ; processes each instead of coalescing. No focus needed (hover-based).
-    global targetHwnd
-    Dbg("WheelBurst: delta=" delta " count=" count " hwnd=" targetHwnd)
-    sent := 0
-    Loop count {
-        if (!PostWheel(delta)) {
-            break
-        }
-        sent++
-        Sleep(15)
-    }
-    Dbg("WheelBurst: posted " sent "/" count)
+WheelBurst(delta, count := 8) {
+    Loop count
+        PostWheel(delta)
 }
 
 ; --- Send keyboard combo: activate target first, then Send ---
@@ -1193,23 +1340,21 @@ SendKey(keys) {
 ; Wheel mode: burst of wheel posts (hover-based, input focus irrelevant).
 ; Keys mode (terminal targets): key burst via SendKey (focus handled there).
 TopJump() {
-    global ScrollMode, TOP_KEYS
+    global TOP_KEYS
     ShowToast("Top")
-    if (ScrollMode = "keys") {
+    if (!UsesWheel())
         SendKey(TOP_KEYS)
-    } else {
+    else
         WheelBurst(360)
-    }
 }
 
 EndJump() {
-    global ScrollMode, END_KEYS
+    global END_KEYS
     ShowToast("End")
-    if (ScrollMode = "keys") {
+    if (!UsesWheel())
         SendKey(END_KEYS)
-    } else {
+    else
         WheelBurst(-360)
-    }
 }
 
 ; --- Pick target window under cursor (A) ---

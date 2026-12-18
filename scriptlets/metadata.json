@@ -1053,8 +1053,8 @@
     },
     "ipad_scroll_widget": {
       "name": "iPad Scroll Widget",
-      "version": "1.7.2",
-      "description": "Slim vertical touch widget for iPad-as-second-screen + RustDesk. Follows the focused OpenCode, Cursor, or Antigravity window. Wide labeled quick-launch rail with built-in AHK config window, bottom-aligned, split transparency, Top/End follow working channel, Copy/Paste/Cfg touch buttons, narrow rail",
+      "version": "1.7.12",
+      "description": "Slim vertical touch widget for iPad-as-second-screen + RustDesk. Follows the focused OpenCode, Cursor, or Antigravity window. On those editors the arrows, Top, and End scroll with a real mouse wheel; a terminal still uses key mode. Wide labeled quick-launch rail with a built-in config window. Dev brings an open DevCraft window forward, or starts it and maximizes the new one. Copy/Paste/Cfg touch buttons, narrow rail sized from the window DPI",
       "category": "widgets",
       "author": "Sandra",
       "dependencies": [],

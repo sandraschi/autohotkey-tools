@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- **iPad Scroll Widget** (`ipad_scroll_widget.ahk`, v1.7.12): On OpenCode, Cursor, and Antigravity the arrows, Top, and End scroll with a real mouse wheel at the middle of that window, then the cursor is put back. Arrow keys stay for a terminal. The Dev rail button brings an open DevCraft window forward, and starts then maximizes it when none is open. The rail is sized from the window DPI so all ten buttons fit.
 
 ## [2026-09-22]
 
